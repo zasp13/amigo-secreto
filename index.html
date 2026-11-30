@@ -525,7 +525,7 @@ function adminHome(){
   </div>
   ${`<div class="card hidden reg-sheet" id="listCard" style="margin-top:16px"><h2>📋 Mis eventos <button type="button" class="x" id="closeList" style="margin-left:auto" aria-label="Cerrar">✕</button></h2><ul class="people">${evs.map((e,i)=>`
     <li><div class="avatar" style="background:${color(i)}">🎁</div><div class="grow"><div class="name">${esc(e.name)}</div>
-    <div class="hint" style="margin:2px 0 0">👥 <b data-count="${e.id}">${Object.keys(e.regs||{}).length}</b> inscritos ·
+    <div class="hint" style="margin:2px 0 0">👥 <b data-count="${e.id}">${Object.keys(e.regs||{}).length}</b> inscritos · 🎁 <b data-wish="${e.id}">${(()=>{const c=pCache[e.id]&&pCache[e.id].b||store("as-pc-"+e.id);return c&&c.wishes?Object.keys(c.wishes).filter(k=>(c.wishes[k]||{}).w&&(e.regs||{})[k]).length:"–"})()}</b> de <span data-total="${e.id}">${Object.keys(e.regs||{}).length}</span> con deseo<br>
       ${e.draw?'<span class="badge">Sorteo hecho</span>':e.closed?'<span class="badge wait">Inscripciones cerradas</span>':'<span class="badge wait">Inscripciones abiertas</span>'}</div></div>
     <div class="actions" style="flex-wrap:nowrap;gap:6px;flex:none"><a class="btn-ghost btn-sm" style="border-radius:10px;text-decoration:none;color:var(--ink)" href="#admin-${e.id}">Abrir</a>
     <button class="btn-ghost btn-sm" data-delev="${e.id}" style="color:var(--red);padding:7px 9px" aria-label="Eliminar evento">🗑</button></div></li>`).join("")}</ul>${evs.length?"":`<p class="hint" style="margin:0">Todavía no tienes eventos. Crea uno con el botón dorado.</p>`}
@@ -553,7 +553,10 @@ function adminHome(){
   });
   // actualizar la cantidad de inscritos desde internet
   evs.forEach(async e=>{try{const st=await loadState(e.id,120000);const n=regList(st).length;const el=app.querySelector(`[data-count="${e.id}"]`);
-    if(el&&n>(+el.textContent||0))el.textContent=n}catch(err){}});
+    if(el&&n>(+el.textContent||0))el.textContent=n;
+    const R=regList(st),w=R.filter(r=>wishOfId(st,r.id)).length;
+    const ew=app.querySelector(`[data-wish="${e.id}"]`);if(ew)ew.textContent=w;
+    const et=app.querySelector(`[data-total="${e.id}"]`);if(et)et.textContent=R.length}catch(err){}});
   const rcb=$("#rcvBtn");if(rcb)rcb.onclick=()=>{rcb.classList.add("hidden");$("#rcvF").classList.remove("hidden");$("#rvL").focus()};
   const rcf=$("#rcvF");if(rcf)rcf.onsubmit=async e=>{
     e.preventDefault();
@@ -685,7 +688,9 @@ async function adminEvent(id){
         ${drawn||ev.closed?"":`<button class="x" data-del="${r.id}" aria-label="Quitar">✕</button>`}</li>`).join("")}</ul>`
         :'<p class="hint dots" style="margin:0">Esperando inscripciones</p>'}
       <p class="hint">${ev.closed?"Inscripciones cerradas.":"La lista se actualiza sola."}</p>
-      ${st&&R.length?(()=>{const n=R.filter(r=>wishOfId(st,r.id)).length;return `<div class="msg ${n===R.length?"ok":"info"}">🎁 ${n} de ${R.length} ya contaron qué les gustaría recibir.${n<R.length?`<br><a href="https://wa.me/?text=${encodeURIComponent(askAllText(ev))}" target="_blank" rel="noopener" style="font-weight:800;color:inherit">Recordar al grupo por WhatsApp →</a>`:""}</div>`})():""}
+      ${st&&R.length?(()=>{const n=R.filter(r=>wishOfId(st,r.id)).length;const si=R.filter(r=>wishOfId(st,r.id)).map(r=>esc(r.name.split(" ")[0])),no=R.filter(r=>!wishOfId(st,r.id)).map(r=>esc(r.name.split(" ")[0]));
+          return `<div class="msg ${n===R.length?"ok":"info"}"><b>🎁 ${n} de ${R.length} ya contaron qué les gustaría recibir.</b>
+          ${si.length?`<br>✅ Ya contaron: ${si.join(", ")}`:""}${no.length?`<br>⏳ Faltan (${no.length}): ${no.join(", ")}`:""}${n<R.length?`<br><a href="https://wa.me/?text=${encodeURIComponent(askAllText(ev))}" target="_blank" rel="noopener" style="font-weight:800;color:inherit">Recordar al grupo por WhatsApp →</a>`:""}</div>`})():""}
     </div>
     ${drawn?"":`<details class="card rules" id="rulesBox" ${rulesOpen?"open":""}>
       <summary><h2 style="margin:0"><span class="step">4</span> Reglas <span class="hint" style="margin:0">(opcional${(ev.excl.length+(ev.fixed||[]).length)?" · "+(ev.excl.length+(ev.fixed||[]).length)+" activas":""})</span><span class="chev">▾</span></h2></summary>
