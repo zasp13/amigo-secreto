@@ -158,6 +158,8 @@ a.btn{font:800 1.05rem "Nunito Sans";border-radius:12px;display:flex;align-items
 .rules summary{list-style:none;cursor:pointer;color:var(--ink)}.rules summary h2{color:var(--ink)}.rules summary::-webkit-details-marker{display:none}
 .rules .chev{margin-left:auto;font-size:1rem;color:var(--muted);transition:transform .2s}.rules[open] .chev{transform:rotate(180deg)}
 .strip div.masked{color:#c9a227;letter-spacing:.12em;font-size:1.5rem}
+.wishbox{margin:14px auto 4px;max-width:320px;background:rgba(255,246,226,.9);border:1.5px dashed #e3a72f;border-radius:14px;padding:12px 14px;text-align:left}
+.wish-t{margin:0 0 4px;font-weight:800;font-size:.92rem;color:#7a4a10}.wish-w{margin:0;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -253,13 +255,14 @@ async function readFeed(evId){
 }
 /* convierte la lista de mensajes en el estado del evento */
 function reduce(msgs){
-  const st={ev:null,regs:{},dels:new Set(),draw:null,res:{},rec:{},closed:false,closedTs:0};
+  const st={ev:null,regs:{},dels:new Set(),draw:null,res:{},rec:{},wishes:{},closed:false,closedTs:0};
   msgs.sort((a,b)=>(a.ts||a._t*1000)-(b.ts||b._t*1000));
   for(const m of msgs){
     if(m.t==="ev")st.ev=m;
     else if(m.t==="reg"&&m.id&&m.name&&m.pk){if(!st.regs[m.id])st.regs[m.id]={id:m.id,name:m.name,pk:m.pk,ph:m.ph,pak:m.pak,ts:m.ts||m._t*1000};
       else if(m.ph){st.regs[m.id].ph=m.ph;st.regs[m.id].pak=m.pak}}
     else if(m.t==="gone")st.gone=true;
+    else if(m.t==="wish"&&m.id){const o=st.wishes[m.id];if(!o||(m.ts||0)>=(o.ts||0))st.wishes[m.id]={w:String(m.w||"").slice(0,400),ts:m.ts||0}}
     else if(m.t==="close"){st.closed=true;st.closedTs=m.ts||0}
     else if(m.t==="open"){st.closed=false;st.closedTs=m.ts||0}
     else if(m.t==="del")st.dels.add(m.id);
@@ -271,6 +274,9 @@ function reduce(msgs){
   return st;
 }
 function regList(st){return Object.values(st.regs).sort((a,b)=>a.ts-b.ts)}
+function wishOfId(st,id){return ((st.wishes||{})[id]||{}).w||""}
+function wishOfName(st,name){const n=String(name||"").trim().toLowerCase();const r=Object.values(st.regs).find(x=>x.name.trim().toLowerCase()===n);return r?wishOfId(st,r.id):""}
+function wishHTML(w){return esc(w).replace(/\n/g,"<br>")}
 
 /* ===================== Guardado permanente (Pantry) ===================== */
 const PANTRY="https://getpantry.cloud/apiv1/pantry/a05dab26-d780-4dee-b814-ea69826a8cbd/basket/";
@@ -307,6 +313,7 @@ function msgToPatch(m){
     case"draw":return{draws:{[m.d]:{n:m.n,ids:m.ids||[],ts}}};
     case"res":return{res:{[m.d]:{[m.id]:m.x}}};
     case"rec":return{rec:{[m.d]:{[m.k]:m.x}}};
+    case"wish":return{wishes:{[m.id]:{w:String(m.w||"").slice(0,400),ts}}};
   }
   return null;
 }
@@ -342,6 +349,7 @@ function mergeBasket(st,b){
   if((b.closedTs||0)>(st.closedTs||0)){st.closed=!!b.closed;st.closedTs=b.closedTs}
   else if(!st.closedTs&&b.closed)st.closed=true;
   if(b.gone)st.gone=true;
+  Object.entries(b.wishes||{}).forEach(([id,x])=>{const o=st.wishes[id];if(x&&(!o||(x.ts||0)>(o.ts||0)))st.wishes[id]={w:String(x.w||""),ts:x.ts||0}});
   Object.entries(b.draws||{}).forEach(([d,x])=>{d=+d;if(!st.draw||d>st.draw.d)st.draw={d,n:x.n,ids:x.ids||[]}});
   Object.entries(b.res||{}).forEach(([d,m])=>{st.res[d]=Object.assign({},m,st.res[d]||{})});
   Object.entries(b.rec||{}).forEach(([d,m])=>{st.rec[d]=Object.assign({},m,st.rec[d]||{})});
@@ -656,7 +664,8 @@ async function adminEvent(id){
     <div class="card">
       <h2><span class="step">3</span> Inscritos <span class="badge" style="margin-left:auto">${R.length}</span></h2>
       ${R.length?`<ul class="people">${R.map((r,i)=>`<li><div class="avatar" style="background:${color(i)}">${initial(r.name)}</div>
-        <div class="grow"><div class="name">${esc(r.name)}</div><div class="hint" style="margin:0">${r.phone?esc(r.phone):"Sin teléfono"}</div></div>
+        <div class="grow"><div class="name">${esc(r.name)}</div><div class="hint" style="margin:0">${r.phone?esc(r.phone):"Sin teléfono"}</div>
+        ${st&&wishOfId(st,r.id)?`<div class="hint" style="margin:2px 0 0">🎁 ${esc(wishOfId(st,r.id).slice(0,80))}${wishOfId(st,r.id).length>80?"…":""}</div>`:""}</div>
         ${drawn&&cleanPhone(r.phone)?`<a class="btn-wa btn-sm" href="https://wa.me/${cleanPhone(r.phone)}?text=${encodeURIComponent(personText(ev,r))}" target="_blank" rel="noopener">${WA_ICON} Avisar</a>`:""}
         ${drawn||ev.closed?"":`<button class="x" data-del="${r.id}" aria-label="Quitar">✕</button>`}</li>`).join("")}</ul>`
         :'<p class="hint dots" style="margin:0">Esperando inscripciones</p>'}
@@ -792,6 +801,9 @@ async function participantView(id){
         <form id="rf"><label for="rn">Tu nombre</label><input id="rn" required placeholder="Ej: Ana Pérez" autocomplete="name">
         <label for="rp" style="margin-top:10px">Tu WhatsApp</label><input id="rp" type="tel" required placeholder="Ej: +56 9 1234 5678" autocomplete="tel">
         <p class="hint" style="margin-top:4px">Solo lo ve quien organiza, para avisarte cuando esté el sorteo.</p>
+        <label for="rw" style="margin-top:10px">🎁 ¿Qué te gustaría que te regalen? <span style="font-weight:400">(opcional)</span></label>
+        <textarea id="rw" maxlength="400" placeholder="Ej: un libro de cocina, algo para el escritorio, chocolates…" style="min-height:80px"></textarea>
+        <p class="hint" style="margin-top:4px">Lo verá la persona a quien le toques. Puedes cambiarlo después.</p>
         <button class="btn btn-big" style="margin-top:10px">Inscribirme en el sorteo</button></form><div id="rm"></div>
         <p class="hint">Usa siempre este mismo celular: aquí vas a ver a quién le regalas.</p>
       </div>
@@ -807,7 +819,9 @@ async function participantView(id){
         const k=await newKeys();const reg={id:rid(10),name,pub:k.pub,jwk:k.jwk,ts:Date.now()};
         if(st.ev&&st.ev.ak){try{reg.ph=await encFor(st.ev.ak,phone);reg.pak=st.ev.ak}catch(e){}}
         if(!await publish(id,{t:"reg",id:reg.id,name,pk:reg.pub,ph:reg.ph,pak:reg.pak,ts:reg.ts})){btn.disabled=false;btn.textContent="Inscribirme en el sorteo";$("#rm").innerHTML='<div class="msg err">No hay conexión. Intenta de nuevo.</div>';return}
-        me=reg;store(KEY,me);st.regs[me.id]={id:me.id,name,pk:me.pub,ts:me.ts};snow(20);render();
+        me=reg;store(KEY,me);st.regs[me.id]={id:me.id,name,pk:me.pub,ts:me.ts};
+        const w=$("#rw").value.trim();if(w){const wm={t:"wish",id:me.id,w,ts:Date.now()};st.wishes[me.id]={w,ts:wm.ts};publish(id,wm)}
+        snow(20);render();
       };
       return;
     }
@@ -826,10 +840,12 @@ async function participantView(id){
       ${!st.draw&&st.ev&&st.ev.rk&&st.ev.ak&&(st.regs[me.id]||{}).pak!==st.ev.ak?`<div class="card" id="cfCard"><h2>✅ Confirma tu inscripción</h2>
         <p class="hint" style="margin-top:0">Escribe tu WhatsApp para confirmar tu participación y recibir el aviso cuando se haga el sorteo.</p>
         <form id="cfF"><input id="cfP" type="tel" required placeholder="Ej: +56 9 1234 5678" autocomplete="tel"><button class="btn btn-big" style="margin-top:10px">Confirmar inscripción</button></form><div id="cfM"></div></div>`:""}
+      ${wishCard(me.id)}
       <div class="card"><h2>Inscritos <span class="badge" style="margin-left:auto">${R.length}</span></h2>
         <ul class="people">${R.map((r,i)=>`<li><div class="avatar" style="background:${color(i)}">${initial(r.name)}</div><div class="grow name">${esc(r.name)}${r.id===me.id?' <span class="hint">(tú)</span>':""}</div></li>`).join("")}</ul>
       </div>`;
       const rb=$("#recBtn");if(rb)rb.onclick=recoverForm;
+      bindWish(me.id);
       const cf=$("#cfF");if(cf)cf.onsubmit=async e=>{
         e.preventDefault();const phone=$("#cfP").value.trim();
         if(phone.replace(/\D/g,"").length<8){$("#cfM").innerHTML='<div class="msg err">Revisa tu número de WhatsApp.</div>';return}
@@ -866,9 +882,35 @@ async function participantView(id){
       btn.disabled=false;btn.textContent="Ver mi amigo secreto";
       if(!found){$("#rcM").innerHTML=Object.keys(st.rec[st.draw.d]||{}).length?'<div class="msg err">No coincide. Revisa tu primer nombre y los 4 dígitos. Si sigue sin funcionar, pídele tu resultado a quien organiza.</div>'
         :'<div class="msg info">Los resultados se están actualizando. Pídele a quien organiza que abra su panel y vuelve a intentar en unos minutos.</div>';return}
-      me=me||{id:"rec-"+rid(6),name:found.n};me.result={d:st.draw.d,name:found.r};store(KEY,me);
+      me=me||{id:"rec-"+rid(6),name:found.n};me.name=me.name||found.n;me.result={d:st.draw.d,name:found.r};store(KEY,me);
       const others=R.filter(r=>r.name!==found.n).map(r=>r.name);if(!others.includes(found.r))others.push(found.r);
       clearInterval(pollTimer);tombola(header(),found.r,others,false);
+    };
+  }
+  function wishBox(name){
+    const w=wishOfName(st,name);
+    return w?`<p class="wish-t">🎁 A ${esc(name.split(" ")[0])} le gustaría recibir:</p><p class="wish-w">${wishHTML(w)}</p>`
+      :`<p class="wish-t">🎁 ${esc(name.split(" ")[0])} todavía no ha escrito qué le gustaría recibir.</p><button class="btn-ghost btn-sm" id="wishRefresh">🔄 Revisar de nuevo</button>`;
+  }
+  function myRegId(){if(me&&st.regs[me.id])return me.id;const r=me&&Object.values(st.regs).find(x=>x.name.trim().toLowerCase()===String(me.name||"").trim().toLowerCase());return r?r.id:null}
+  function wishCard(rid0){
+    if(!rid0)return"";const w=wishOfId(st,rid0);
+    return `<div class="card" id="wishCard"><h2>🎁 Lo que me gustaría recibir</h2>
+      <div id="wishView">${w?`<p style="margin:0;white-space:pre-wrap">${wishHTML(w)}</p>`:'<p class="hint" style="margin:0">Todavía no escribes nada. Ayuda a tu amigo secreto a acertar 😉</p>'}
+      <button class="btn-ghost btn-sm" id="wishEdit" style="margin-top:10px">${w?"✏️ Cambiar":"✏️ Escribir"}</button></div>
+      <form id="wishF" class="hidden"><textarea id="wishT" maxlength="400" style="min-height:80px" placeholder="Ej: un libro de cocina, algo para el escritorio, chocolates…">${esc(w)}</textarea>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn-ghost" id="wishC">Cancelar</button><button class="btn">Guardar</button></div></form>
+      <p class="hint">Solo lo ve la persona a quien le toques.</p></div>`;
+  }
+  function bindWish(rid0,after){
+    const ed=$("#wishEdit");if(!ed)return;
+    ed.onclick=()=>{$("#wishView").classList.add("hidden");$("#wishF").classList.remove("hidden");$("#wishT").focus()};
+    $("#wishC").onclick=()=>{$("#wishF").classList.add("hidden");$("#wishView").classList.remove("hidden")};
+    $("#wishF").onsubmit=async e=>{
+      e.preventDefault();const w=$("#wishT").value.trim();const m={t:"wish",id:rid0,w,ts:Date.now()};
+      st.wishes[rid0]={w,ts:m.ts};const btn=e.target.querySelector(".btn");btn.disabled=true;btn.textContent="Guardando…";
+      await publish(id,m);
+      const card=$("#wishCard");card.outerHTML=wishCard(rid0);bindWish(rid0,after);if(after)after();
     };
   }
   function tombola(head,winner,names,seen){
@@ -884,9 +926,15 @@ async function participantView(id){
       <div id="result" class="hidden"><p style="margin:14px 0 0;color:var(--muted);font-weight:800">Tu amigo secreto es…</p>
         <div class="big-name" id="winName">${esc(winner)}</div>
         <button class="btn-ghost" id="copyWin" style="margin-top:2px">📋 Copiar nombre</button>
+        <div class="wishbox" id="winWish">${wishBox(winner)}</div>
         <p class="hint" style="margin-top:12px">🤫 ¡Shhh! No le cuentes a nadie.<br>Puedes volver a este link cuando quieras para verlo de nuevo.</p>
         <button class="btn-ghost btn-sm" id="again" style="margin-top:6px">Girar otra vez</button></div>
-    </div>`;
+    </div>
+    <div id="myWishSlot">${wishCard(myRegId())}</div>`;
+    bindWish(myRegId());
+    /* trae el deseo más reciente de tu amigo secreto */
+    const refreshWish=async()=>{try{const s2=await loadState(id,0);st=s2;const el=$("#winWish");if(el)el.innerHTML=wishBox(winner)}catch(e){}};
+    refreshWish();
     const strip=$("#strip"),H=70;
     const pool=[];const shuffled=names.slice().sort(()=>Math.random()-.5);
     const loops=Math.max(8,Math.ceil(40/names.length));
@@ -904,6 +952,7 @@ async function participantView(id){
       setTimeout(()=>{$("#spin").classList.add("hidden");$("#result").classList.remove("hidden");snow(45);me.seen=true;me.seenName=winner;store(KEY,me)},5400);
     }
     $("#copyWin").onclick=()=>copy(winner,$("#copyWin"));
+    app.addEventListener("click",e=>{if(e.target&&e.target.id==="wishRefresh"){e.target.textContent="Buscando…";refreshWish()}});
     if(seen){setY(targetIdx,false);$("#spin").classList.add("hidden");$("#result").classList.remove("hidden")}
     $("#spin").onclick=spin;
     $("#again").onclick=()=>{$("#spin").classList.remove("hidden");$("#spin").disabled=false;spin()};
