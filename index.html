@@ -289,7 +289,7 @@ function pCall(method,basket,body){
     for(let k=0;k<5;k++){
       const wait=pLast+2600-Date.now();if(wait>0)await sleep(wait);pLast=Date.now();
       try{
-        const o={method};if(body){o.headers={"Content-Type":"application/json"};o.body=JSON.stringify(body)}
+        const o={method};const bd=typeof body==="function"?body():body;if(bd){o.headers={"Content-Type":"application/json"};o.body=JSON.stringify(bd)}
         const r=await fetch(PANTRY+basket,o);
         if(r.ok){const t=await r.text();try{return JSON.parse(t)}catch(e){return{}}}
         if(r.status===400){const t=await r.text();if(/does not exist/i.test(t))return{__missing:true};return null}
@@ -377,7 +377,7 @@ async function loadState(evId,every,onLate){
 }
 /* copia completa de un evento (desde el aparato del organizador) */
 function fullPatch(ev){
-  const p={ev:{name:ev.name,budget:ev.budget,date:ev.date,ak:ev.ak,ts:ev.created},regs:{},dels:{},closed:!!ev.closed,closedTs:ev.closedTs||ev.created||0};
+  const p={ev:{name:ev.name,budget:ev.budget,date:ev.date,ak:ev.ak,rk:ev.recovered?1:0,ts:ev.evTs||ev.created},regs:{},dels:{},closed:!!ev.closed,closedTs:ev.closedTs||ev.created||0};
   Object.values(ev.regs||{}).forEach(r=>{p.regs[r.id]={id:r.id,name:r.name,pk:r.pk,ph:r.ph||null,ts:r.ts}});
   (ev.dels||[]).forEach(d=>p.dels[d]=1);
   if(ev.draw){const d=ev.draw.d;p.draws={[d]:{n:Object.keys(ev.draw.map).length,ids:Object.keys(ev.draw.map),ts:ev.draw.ts}};
@@ -641,7 +641,8 @@ async function adminEvent(id){
     render();
   }
   async function repair(){
-    pCall("PUT","e-"+id,fullPatch(ev)).then(r=>{if(r&&r.__missing)pCall("POST","e-"+id,deepMerge(skeleton(),fullPatch(ev)))});
+    const cur=()=>fullPatch(adminEvents()[id]||ev);
+    pCall("PUT","e-"+id,cur).then(r=>{if(r&&r.__missing)pCall("PUT","e-"+id,cur).then(r2=>{if(r2&&r2.__missing)pCall("POST","e-"+id,()=>deepMerge(skeleton(),cur()))})});
     const jobs=[];
     if(!st.ev)jobs.push({t:"ev",name:ev.name,budget:ev.budget,date:ev.date,ak:ev.ak,rk:ev.recovered?1:0,ts:ev.created});
     Object.values(ev.regs).forEach(r=>{if(!st.regs[r.id])jobs.push({t:"reg",id:r.id,name:r.name,pk:r.pk,ph:r.ph,ts:r.ts})});
@@ -665,6 +666,7 @@ async function adminEvent(id){
     <a href="#eventos" class="iconbtn corner-l" aria-label="Volver a mis eventos" title="Mis eventos"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>
     <h1 class="serif">${esc(ev.name)}</h1>
     <p class="sub">${[ev.budget&&"Monto: "+esc(ev.budget),ev.date&&esc(fmtDate(ev.date))].filter(Boolean).join(" · ")||"Amigo Secreto"}</p>
+    ${drawn?"":`<button class="btn-ghost btn-sm" id="editEv" style="background:rgba(255,255,255,.9);margin:-6px 0 14px">✏️ Editar nombre, monto o fecha</button>`}
     ${note||""}${msg}
     <div class="card">
       <h2><span class="step">2</span> Comparte el link de inscripción</h2>
@@ -724,6 +726,24 @@ async function adminEvent(id){
         <button class="btn btn-big" id="closeBtn" ${R.length<3?"disabled":""}>🔒 Cerrar inscripciones</button>`}
     </div>
     `;
+    const ee=$("#editEv");if(ee)ee.onclick=()=>{
+      overlay(`<h2 class="serif" style="margin-top:0">✏️ Editar evento</h2>
+        <form id="edF" style="text-align:left">
+          <div class="field"><label for="edN">Nombre del evento</label><input id="edN" required value="${esc(ev.name)}"></div>
+          <div class="field"><label for="edB">Monto del regalo</label><input id="edB" value="${esc(ev.budget||"")}" placeholder="Ej: $20.000"></div>
+          <div class="field"><label for="edD">Fecha del intercambio</label><input id="edD" type="date" value="${esc(ev.date||"")}"></div>
+          <p class="hint">Los inscritos verán los datos nuevos al abrir el link.</p>
+          <div class="row" style="margin-top:10px"><button type="button" class="btn-ghost" id="edC">Cancelar</button><button class="btn">Guardar</button></div>
+        </form>`);
+      $("#edC").onclick=closeOverlay;
+      $("#edF").onsubmit=async e=>{
+        e.preventDefault();const btn=e.target.querySelector(".btn");btn.disabled=true;btn.textContent="Guardando…";
+        ev.name=$("#edN").value.trim()||ev.name;ev.budget=$("#edB").value.trim();ev.date=$("#edD").value;ev.evTs=Date.now();
+        saveAdminEvent(ev);
+        await publish(id,{t:"ev",name:ev.name,budget:ev.budget,date:ev.date,ak:ev.ak,rk:ev.recovered?1:0,ts:ev.evTs});
+        closeOverlay();msg='<div class="msg ok">✅ Evento actualizado.</div>';render();setTimeout(()=>{msg="";},4000);
+      };
+    };
     const rb2=$("#rulesBox");if(rb2)rb2.ontoggle=()=>{rulesOpen=rb2.open};
     const cpI=$("#cpInv");if(cpI)cpI.onclick=()=>copy(inviteText(ev),cpI);
     const cpD=$("#cpDrawn");if(cpD)cpD.onclick=()=>copy(drawnText(ev),cpD);
